@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Branches of this repository are already covered by the push event.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew :robot:test :app:lintDebug :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app980-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+
+  emulator:
+    # Branches of this repository are already covered by the push event.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Start fake robots
+        run: |
+          node tools/fake-robot.mjs 8883 > robot-8883.log 2>&1 &
+          node tools/fake-robot.mjs 8884 AES128-SHA > robot-8884.log 2>&1 &
+          node tools/fake-robot.mjs 8885 AES256-SHA > robot-8885.log 2>&1 &
+          node tools/fake-robot.mjs 8886 AES128-GCM-SHA256 > robot-8886.log 2>&1 &
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: default
+          profile: pixel_6
+          script: |
+            ./gradlew :app:connectedDebugAndroidTest || touch failed
+            adb pull /data/local/tmp/pairing.png . || true
+            adb pull /data/local/tmp/robot.png . || true
+            test ! -e failed
+      - if: always()
+        run: tail -n +1 robot-*.log
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator
+          path: |
+            *.png
+            robot-*.log
+            app/build/reports/androidTests
