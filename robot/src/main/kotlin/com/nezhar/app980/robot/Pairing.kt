@@ -16,11 +16,20 @@ class PasswordUnavailableException :
     IOException("The robot did not send its password. Hold HOME until it plays a tone, then try again.")
 
 object Pairing {
+    private const val BROADCAST = "255.255.255.255"
     private const val DISCOVERY_PORT = 5678
     private const val TIMEOUT_MS = 10_000
 
     /** Asks every robot on the network to identify itself and collects answers for [durationMs]. */
-    fun discover(durationMs: Int = 4_000, target: String = "255.255.255.255"): List<FoundRobot> {
+    fun discover(durationMs: Int = 4_000): List<FoundRobot> = search(durationMs, BROADCAST) { false }
+
+    /** Finds the current address of a known robot, or null if it doesn't answer. */
+    fun locate(blid: String, durationMs: Int = 3_000, target: String = BROADCAST): String? {
+        fun matches(robot: FoundRobot) = robot.blid.equals(blid, ignoreCase = true)
+        return search(durationMs, target, ::matches).firstOrNull(::matches)?.ip
+    }
+
+    private fun search(durationMs: Int, target: String, stopAt: (FoundRobot) -> Boolean): List<FoundRobot> {
         val found = LinkedHashMap<String, FoundRobot>()
         DatagramSocket(null).use { socket ->
             socket.reuseAddress = true
@@ -41,7 +50,9 @@ object Pairing {
                 } catch (_: SocketTimeoutException) {
                     break
                 }
-                parseAnswer(String(buffer, 0, packet.length))?.let { found[it.blid] = it }
+                val robot = parseAnswer(String(buffer, 0, packet.length)) ?: continue
+                found[robot.blid] = robot
+                if (stopAt(robot)) break
             }
         }
         return found.values.toList()

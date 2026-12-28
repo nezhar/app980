@@ -1,6 +1,7 @@
 package com.nezhar.app980.robot
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.Closeable
@@ -10,7 +11,7 @@ import kotlin.concurrent.thread
 class LoginRejectedException : IOException("The robot rejected the BLID or password")
 
 enum class Command(val wire: String) {
-    START("start"), PAUSE("pause"), RESUME("resume"), STOP("stop"), DOCK("dock"), FIND("find")
+    START("start"), PAUSE("pause"), RESUME("resume"), STOP("stop"), DOCK("dock"), FIND("find"), EMPTY_BIN("evac")
 }
 
 /**
@@ -60,7 +61,11 @@ class RobotConnection private constructor(
 
     fun cleanRooms(payload: RoomPayload) = sendCommand(Command.START, payload.json)
 
-    private fun sendCommand(command: Command, args: Map<String, kotlinx.serialization.json.JsonElement>) {
+    fun change(setting: Setting) = send(
+        Mqtt.publish("delta", JsonObject(mapOf("state" to setting.wire)).toString().toByteArray()),
+    )
+
+    private fun sendCommand(command: Command, args: Map<String, JsonElement>) {
         val json = JsonObject(
             mapOf(
                 "command" to JsonPrimitive(command.wire),

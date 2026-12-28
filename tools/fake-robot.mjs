@@ -1,6 +1,7 @@
 // A fake Roomba for development: node tools/fake-robot.mjs [port] [cipher]
 // BLID "fake", password "secret". Needs openssl for the certificate.
 import { execFileSync } from 'node:child_process';
+import dgram from 'node:dgram';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -22,11 +23,14 @@ const reported = {
     command: 'start', initiator: 'rmtApp', ordered: 1, pmap_id: 'MAP', user_pmapv_id: 'OLD',
     regions: [{ region_id: '5', region_name: 'Hallway', type: 'rid' }]
   },
-  pmaps: [{ MAP: 'NEW' }]
+  pmaps: [{ MAP: 'NEW' }],
+  cap: { multiPass: 2, edge: 0, binFullDetect: 2 },
+  noAutoPasses: false, twoPass: false, openOnly: false, binPause: true, evacAllowed: true
 };
 const phases = {
   start: ['clean', 'run'], resume: ['clean', 'run'], pause: ['clean', 'stop'],
-  stop: ['none', 'stop'], dock: ['none', 'hmUsrDock']
+  stop: ['none', 'stop'], dock: ['none', 'hmUsrDock'],
+  evac: ['none', 'evac']
 };
 
 const text = (value) => {
@@ -81,8 +85,15 @@ tls.createServer({
         report({ name, batPct });
         report(rest);
       } else if (type === 3) {
-        const command = JSON.parse(body.subarray(2 + body.readUInt16BE(0)));
-        console.log('command', JSON.stringify(command));
+        const topicEnd = 2 + body.readUInt16BE(0);
+        const topic = body.toString('utf8', 2, topicEnd);
+        const command = JSON.parse(body.subarray(topicEnd));
+        console.log(topic, JSON.stringify(command));
+        if (topic === 'delta') {
+          Object.assign(reported, command.state);
+          report(command.state);
+          continue;
+        }
         const next = phases[command.command];
         if (next) {
           const [cycle, phase] = next;
@@ -99,3 +110,14 @@ tls.createServer({
     }
   });
 }).listen(port, () => console.log(`fake robot on ${port}`));
+
+// Answers the Wi-Fi search. Set DISCOVERY_IP to the address to announce.
+const { DISCOVERY_IP: ip, DISCOVERY_BIND: bind } = process.env;
+if (ip) {
+  const udp = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+  udp.on('message', (message, from) => {
+    if (message.toString() !== 'irobotmcs') return;
+    udp.send(JSON.stringify({ hostname: 'iRobot-fake', robotname: 'Fake Roomba', ip }), from.port, from.address);
+  });
+  udp.bind(5678, bind);
+}

@@ -24,6 +24,21 @@ class RobotState(val raw: JsonObject = JsonObject(emptyMap())) {
     val minutes: Int? = mission.int("mssnM")?.takeIf { it > 0 }
     val lastCommand: JsonObject? = raw.obj("lastCommand")
 
+    // Null when this robot doesn't support the setting.
+    val passes: Passes? = raw.bool("noAutoPasses")?.takeIf { can("multiPass") }?.let { manual ->
+        if (!manual) Passes.AUTO else if (raw.bool("twoPass") == true) Passes.TWO else Passes.ONE
+    }
+    val carpetBoost: CarpetBoost? = raw.bool("carpetBoost")?.takeIf { can("carpetBoost") }?.let { auto ->
+        if (raw.bool("vacHigh") == true) CarpetBoost.PERFORMANCE else if (auto) CarpetBoost.AUTO else CarpetBoost.ECO
+    }
+    val edgeClean: EdgeClean? = raw.bool("openOnly")?.takeIf { can("edge") }?.let { openOnly ->
+        if (openOnly) EdgeClean.OFF else EdgeClean.ON
+    }
+    val fullBin: FullBin? = raw.bool("binPause")?.takeIf { can("binFullDetect") }?.let { pause ->
+        if (pause) FullBin.PAUSE else FullBin.KEEP_CLEANING
+    }
+    val canEmptyBin: Boolean = raw.bool("evacAllowed") == true
+
     val activity: Activity = when (mission.string("phase")) {
         null -> Activity.UNKNOWN
         "charge" -> Activity.CHARGING
@@ -33,6 +48,12 @@ class RobotState(val raw: JsonObject = JsonObject(emptyMap())) {
         "evac" -> Activity.EMPTYING
         "stuck" -> Activity.STUCK
         else -> Activity.UNKNOWN
+    }
+
+    /** Capabilities are version numbers; 0 or missing means unsupported. */
+    private fun can(capability: String): Boolean {
+        val capabilities = raw.obj("cap") ?: return false
+        return (capabilities.int(capability) ?: 0) > 0
     }
 
     /** Current map version by map id. It changes whenever the map is updated. */
@@ -59,6 +80,18 @@ class RoomPayload private constructor(val json: JsonObject) {
 
     companion object {
         private val keys = listOf("ordered", "pmap_id", "regions", "user_pmapv_id")
+
+        /** One run through all [payloads] in order, or null if they are on different maps. */
+        fun combine(payloads: List<RoomPayload>): RoomPayload? {
+            val first = payloads.firstOrNull() ?: return null
+            if (payloads.size == 1) return first
+            if (payloads.any { it.json.string("pmap_id") != first.json.string("pmap_id") }) return null
+            val regions = payloads.flatMap { it.json["regions"] as JsonArray }
+                .distinctBy { region -> (region as? JsonObject)?.let { it["type"] to it["region_id"] } ?: region }
+            return RoomPayload(
+                JsonObject(first.json + mapOf("ordered" to JsonPrimitive(1), "regions" to JsonArray(regions))),
+            )
+        }
 
         fun from(command: JsonObject?): RoomPayload? {
             if (command == null || command.string("pmap_id") == null) return null
