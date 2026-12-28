@@ -19,6 +19,15 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
+      # Without a fixed key every build is signed differently and can't update an installed app.
+      - name: Use the shared debug key
+        env:
+          KEYSTORE: ${{ secrets.DEBUG_KEYSTORE }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            mkdir -p ~/.android
+            echo "$KEYSTORE" | base64 -d > ~/.android/debug.keystore
+          fi
       - run: ./gradlew :robot:test :app:lintDebug :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
@@ -57,6 +66,7 @@ jobs:
             ./gradlew :app:connectedDebugAndroidTest || touch failed
             adb pull /data/local/tmp/pairing.png . || true
             adb pull /data/local/tmp/robot.png . || true
+            adb pull /data/local/tmp/settings.png . || true
             test ! -e failed
       - if: always()
         run: tail -n +1 robot-*.log
