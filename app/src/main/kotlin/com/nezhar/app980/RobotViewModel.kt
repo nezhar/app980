@@ -5,10 +5,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.nezhar.app980.robot.Command
 import com.nezhar.app980.robot.FoundRobot
+import com.nezhar.app980.robot.LoginRejectedException
 import com.nezhar.app980.robot.Pairing
 import com.nezhar.app980.robot.RobotConnection
 import com.nezhar.app980.robot.RobotState
 import com.nezhar.app980.robot.RoomPayload
+import com.nezhar.app980.robot.Setting
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -22,6 +24,11 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import javax.net.ssl.SSLException
 
 sealed interface Link {
     data object Connecting : Link
@@ -63,6 +70,11 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
                     listenTo(robot)
                 } catch (e: IOException) {
                     mutableLink.value = Link.Failed(e.describe())
+                    if (e.isUnreachable()) {
+                        val host = locate(robot)
+                        // Saving the new address restarts this block. The pinned certificate still has to match.
+                        if (host != null && host != robot.host) store.moveTo(host)
+                    }
                 }
                 delay(RECONNECT_MS)
             }
@@ -91,9 +103,24 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private suspend fun locate(robot: Robot): String? = withContext(Dispatchers.IO) {
+        try {
+            Pairing.locate(robot.blid)
+        } catch (_: IOException) {
+            null
+        }
+    }
+
     fun send(command: Command) = perform { it.send(command) }
 
-    fun clean(room: Room) = perform { it.cleanRooms(room.payload.withCurrentMap(state.value)) }
+    fun change(setting: Setting) = perform { it.change(setting) }
+
+    /** Cleans [rooms] in the given order. */
+    fun clean(rooms: List<Room>) = perform { connection ->
+        val payload = RoomPayload.combine(rooms.map { it.payload })
+            ?: throw IOException("These rooms are on different maps. Clean them separately.")
+        connection.cleanRooms(payload.withCurrentMap(state.value))
+    }
 
     private fun perform(action: (RobotConnection) -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
@@ -142,8 +169,11 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun IOException.isUnreachable() = this !is LoginRejectedException &&
+        (this is SocketException || this is SocketTimeoutException || this is SSLException)
+
     private fun IOException.describe(): String = when (this) {
-        is java.net.ConnectException, is java.net.NoRouteToHostException, is java.net.SocketTimeoutException ->
+        is ConnectException, is NoRouteToHostException, is SocketTimeoutException ->
             "Can't reach the robot. It accepts one local connection, so close other apps or rest980."
         else -> message ?: "Connection failed"
     }

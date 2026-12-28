@@ -12,10 +12,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -25,12 +29,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nezhar.app980.robot.Activity
+import com.nezhar.app980.robot.CarpetBoost
 import com.nezhar.app980.robot.Command
+import com.nezhar.app980.robot.EdgeClean
+import com.nezhar.app980.robot.FullBin
+import com.nezhar.app980.robot.Passes
 import com.nezhar.app980.robot.RobotState
 import com.nezhar.app980.robot.RoomPayload
+import com.nezhar.app980.robot.Setting
 
 @Composable
 fun RobotScreen(model: RobotViewModel, modifier: Modifier = Modifier) {
@@ -50,6 +61,9 @@ fun RobotScreen(model: RobotViewModel, modifier: Modifier = Modifier) {
         Text(state.name ?: "Roomba", style = MaterialTheme.typography.headlineMedium)
         StatusCard(link, state)
         Controls(state.activity, connected, model::send)
+        if (state.canEmptyBin && state.activity == Activity.CHARGING) {
+            OutlinedButton(onClick = { model.send(Command.EMPTY_BIN) }, enabled = connected) { Text("Empty bin") }
+        }
         Rooms(
             rooms = rooms,
             candidate = remember(state.lastCommand) { RoomPayload.from(state.lastCommand) },
@@ -58,6 +72,7 @@ fun RobotScreen(model: RobotViewModel, modifier: Modifier = Modifier) {
             onAdd = model::addRoom,
             onRemove = model::removeRoom,
         )
+        Settings(state, connected, model::change)
         TextButton(onClick = { forgetting = true }) { Text("Forget this robot") }
     }
 
@@ -140,20 +155,41 @@ private fun Rooms(
     rooms: List<Room>,
     candidate: RoomPayload?,
     enabled: Boolean,
-    onClean: (Room) -> Unit,
+    onClean: (List<Room>) -> Unit,
     onAdd: (String, RoomPayload) -> Unit,
     onRemove: (Room) -> Unit,
 ) {
     var adding by remember { mutableStateOf<RoomPayload?>(null) }
     var removing by remember { mutableStateOf<Room?>(null) }
+    var selectedIds by remember { mutableStateOf(emptyList<String>()) } // in the order they were ticked
+    val selected = selectedIds.mapNotNull { id -> rooms.find { it.id == id } }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Rooms", style = MaterialTheme.typography.titleLarge)
         rooms.forEach { room ->
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (rooms.size > 1) {
+                    Checkbox(
+                        checked = room in selected,
+                        onCheckedChange = { selectedIds = if (it) selectedIds + room.id else selectedIds - room.id },
+                        modifier = Modifier.semantics { contentDescription = "Select ${room.name}" },
+                    )
+                }
                 Text(room.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                 TextButton(onClick = { removing = room }) { Text("Remove") }
-                Button(onClick = { onClean(room) }, enabled = enabled) { Text("Clean room") }
+                Button(onClick = { onClean(listOf(room)) }, enabled = enabled) { Text("Clean room") }
+            }
+        }
+        if (selected.size > 1) {
+            Button(
+                onClick = {
+                    onClean(selected)
+                    selectedIds = emptyList()
+                },
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Clean ${selected.size} rooms")
             }
         }
         if (candidate != null) {
@@ -185,6 +221,60 @@ private fun Rooms(
     }
     removing?.let { room ->
         ConfirmDialog("Remove ${room.name}?", "Remove room", { onRemove(room) }, { removing = null })
+    }
+}
+
+@Composable
+private fun Settings(state: RobotState, enabled: Boolean, onChange: (Setting) -> Unit) {
+    if (listOfNotNull(state.passes, state.carpetBoost, state.edgeClean, state.fullBin).isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Cleaning settings", style = MaterialTheme.typography.titleLarge)
+        state.passes?.let {
+            Choice("Cleaning passes", it, listOf(Passes.AUTO to "Auto", Passes.ONE to "One", Passes.TWO to "Two"), enabled, onChange)
+        }
+        state.carpetBoost?.let {
+            Choice(
+                "Carpet boost", it,
+                listOf(CarpetBoost.AUTO to "Auto", CarpetBoost.PERFORMANCE to "High", CarpetBoost.ECO to "Eco"),
+                enabled, onChange,
+            )
+        }
+        state.edgeClean?.let {
+            Choice("Edge clean", it, listOf(EdgeClean.ON to "On", EdgeClean.OFF to "Off"), enabled, onChange)
+        }
+        state.fullBin?.let {
+            Choice(
+                "When the bin is full", it,
+                listOf(FullBin.KEEP_CLEANING to "Keep going", FullBin.PAUSE to "Pause"),
+                enabled, onChange,
+            )
+        }
+    }
+}
+
+/** Shows what the robot reports, so a tap only takes effect once the robot confirms it. */
+@Composable
+private fun <T : Setting> Choice(
+    title: String,
+    current: T,
+    options: List<Pair<T, String>>,
+    enabled: Boolean,
+    onChange: (Setting) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, style = MaterialTheme.typography.bodyLarge)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            options.forEachIndexed { index, (value, label) ->
+                SegmentedButton(
+                    selected = value == current,
+                    onClick = { onChange(value) },
+                    enabled = enabled,
+                    shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                ) {
+                    Text(label)
+                }
+            }
+        }
     }
 }
 

@@ -7,10 +7,11 @@ cloud, account or server needed. The protocol is based on
 
 ## Features
 
-- Find robots on the Wi-Fi and pair with BLID and password
+- Find robots on the Wi-Fi, pair with BLID and password, and follow the robot when its IP changes
 - Status, battery, bin and errors
-- Clean, pause, resume, dock, stop and find
-- Save rooms from the last clean and start them again
+- Clean, pause, resume, dock, stop, find and empty the bin
+- Save rooms from the last clean and start one or several of them
+- Cleaning passes, carpet boost, edge clean and full-bin behavior, if the robot supports them
 
 Developed for the Roomba i7. Other models that dorita980 supports may work.
 
@@ -32,6 +33,16 @@ Requires JDK 17+ and the Android SDK.
 ```
 
 `robot/` holds the protocol without Android dependencies, `app/` the UI.
+
+Debug builds from CI only install over each other if they share a key. Set one
+once as the `DEBUG_KEYSTORE` secret:
+
+```sh
+# only if the file doesn't exist yet
+keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android \
+  -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug"
+base64 -w0 ~/.android/debug.keystore | gh secret set DEBUG_KEYSTORE
+```
 
 To work without a robot, run `node tools/fake-robot.mjs` and pair the emulator
 with `10.0.2.2`, BLID `fake`, password `secret`.
