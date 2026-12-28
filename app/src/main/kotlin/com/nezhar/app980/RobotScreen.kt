@@ -245,7 +245,7 @@ private fun Settings(state: RobotState, enabled: Boolean, onChange: (Setting) ->
         state.fullBin?.let {
             Choice(
                 "When the bin is full", it,
-                listOf(FullBin.KEEP_CLEANING to "Keep going", FullBin.PAUSE to "Pause"),
+                listOf(FullBin.KEEP_CLEANING to "Keep going", FullBin.PAUSE to "Pause cleaning"),
                 enabled, onChange,
             )
         }
