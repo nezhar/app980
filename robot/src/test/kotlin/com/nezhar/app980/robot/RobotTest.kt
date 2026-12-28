@@ -67,6 +67,40 @@ class RobotTest {
     }
 
     @Test
+    fun `rooms on the same map combine into one ordered run`() {
+        fun room(map: String, id: String) =
+            RoomPayload.from(json("""{"pmap_id":"$map","regions":[{"region_id":"$id","type":"rid"}]}"""))!!
+        assertEquals(
+            json("""{"pmap_id":"M","ordered":1,"regions":[{"region_id":"2","type":"rid"},{"region_id":"1","type":"rid"}]}"""),
+            RoomPayload.combine(listOf(room("M", "2"), room("M", "1"), room("M", "2")))!!.json,
+        )
+        assertNull(RoomPayload.combine(listOf(room("M", "1"), room("N", "1"))))
+        assertNull(RoomPayload.combine(emptyList()))
+    }
+
+    @Test
+    fun `settings need both a value and the capability`() {
+        val values = """"noAutoPasses":true,"twoPass":true,"openOnly":false,"carpetBoost":true,"vacHigh":false,"binPause":true"""
+        val none = RobotState(json("{$values}"))
+        assertNull(none.passes)
+        val some = RobotState(json("""{$values,"cap":{"multiPass":2,"edge":0,"binFullDetect":1}}"""))
+        assertEquals(Passes.TWO, some.passes)
+        assertEquals(FullBin.PAUSE, some.fullBin)
+        assertNull(some.edgeClean)
+        assertNull(some.carpetBoost)
+    }
+
+    @Test
+    fun `every setting reads back as the value that was sent`() {
+        val cap = json("""{"cap":{"multiPass":1,"edge":1,"binFullDetect":1,"carpetBoost":1}}""")
+        fun after(setting: Setting) = RobotState(cap).merge(setting.wire)
+        Passes.entries.forEach { assertEquals(it, after(it).passes) }
+        CarpetBoost.entries.forEach { assertEquals(it, after(it).carpetBoost) }
+        EdgeClean.entries.forEach { assertEquals(it, after(it).edgeClean) }
+        FullBin.entries.forEach { assertEquals(it, after(it).fullBin) }
+    }
+
+    @Test
     fun `discovery ignores other devices`() {
         assertEquals(
             FoundRobot("192.168.1.5", "ABC123", "Rosie"),

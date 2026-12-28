@@ -46,6 +46,13 @@ class RobotStore(context: Context) {
         mutableRobot.value = robot
     }
 
+    /** The router gave the robot a new address. */
+    fun moveTo(host: String) {
+        val moved = robot.value?.copy(host = host) ?: return
+        prefs.edit { putString("host", host) }
+        mutableRobot.value = moved
+    }
+
     fun forget() {
         prefs.edit { clear() }
         mutableRobot.value = null

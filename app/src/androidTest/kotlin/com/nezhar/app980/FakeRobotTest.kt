@@ -4,10 +4,15 @@ import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nezhar.app980.robot.Pairing
 import org.junit.Assert.assertEquals
@@ -39,11 +44,27 @@ class FakeRobotTest {
         compose.waitUntilAtLeastOneExists(hasText("Hallway"), TIMEOUT)
         screenshot("robot")
 
+        compose.onNodeWithText("Two").performScrollTo().performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Two") and isSelected(), TIMEOUT)
+        compose.onNodeWithText("Edge clean").assertDoesNotExist()
+        screenshot("settings")
+
+        compose.onNodeWithText("Save last cleaned room").performScrollTo().performClick()
+        compose.onNodeWithText("Name").performTextReplacement("Kitchen")
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Kitchen"), TIMEOUT)
+        compose.onNodeWithContentDescription("Select Hallway").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Select Kitchen").performScrollTo().performClick()
+        compose.onNodeWithText("Clean 2 rooms").performScrollTo().performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Cleaning"), TIMEOUT)
+        compose.onNodeWithText("Stop").performScrollTo().performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Stopped"), TIMEOUT)
+
         compose.onNodeWithText("Clean").performScrollTo().performClick()
         compose.waitUntilAtLeastOneExists(hasText("Cleaning"), TIMEOUT)
         compose.onNodeWithText("Pause").performClick()
         compose.waitUntilAtLeastOneExists(hasText("Paused"), TIMEOUT)
-        compose.onNodeWithText("Clean room").performScrollTo().performClick()
+        compose.onAllNodesWithText("Clean room").onFirst().performScrollTo().performClick()
         compose.waitUntilAtLeastOneExists(hasText("Cleaning"), TIMEOUT)
         compose.onNodeWithText("Dock").performClick()
         compose.waitUntilAtLeastOneExists(hasText("Returning to dock"), TIMEOUT)
